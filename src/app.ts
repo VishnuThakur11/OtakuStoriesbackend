@@ -3,6 +3,8 @@ import cors from 'cors';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
+import mongoose from 'mongoose';
+import { connectDatabase } from './config/db.js';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/auth.routes.js';
@@ -75,12 +77,40 @@ export function createApp() {
     });
   });
 
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
+  app.get('/api/health', async (_req, res) => {
+    let dbConnected = mongoose.connection.readyState === 1;
+    let dbError: string | undefined;
+
+    if (!dbConnected) {
+      try {
+        await connectDatabase();
+        dbConnected = mongoose.connection.readyState === 1;
+      } catch (err) {
+        dbError = err instanceof Error ? err.message : 'Database connection failed';
+      }
+    }
+
+    res.status(dbConnected ? 200 : 503).json({
+      ok: dbConnected,
       service: 'otaku-story-backend',
+      dbConnected,
+      ...(dbError ? { dbError } : {}),
       storageProvider: env.IS_CLOUDINARY_CONFIGURED ? 'cloudinary' : 'local-fallback',
     });
+  });
+
+  // Lazily ensure MongoDB is connected in serverless environments (OPTIONS preflight & /api/health stay unblocked)
+  app.use('/api', async (req, _res, next) => {
+    if (req.method === 'OPTIONS' || mongoose.connection.readyState === 1) {
+      next();
+      return;
+    }
+    try {
+      await connectDatabase();
+      next();
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.use('/api/auth', authRoutes);
@@ -98,3 +128,6 @@ export function createApp() {
 
   return app;
 }
+
+const app = createApp();
+export default app;
