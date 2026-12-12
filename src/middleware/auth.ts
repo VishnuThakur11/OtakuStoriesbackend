@@ -22,13 +22,15 @@ declare global {
 }
 
 function extractToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+
   const cookieToken = req.cookies?.[AUTH_COOKIE_NAME] as string | undefined;
   if (cookieToken) return cookieToken;
 
-  const authHeader = req.headers.authorization;
-  if (authHeader?.startsWith('Bearer ')) {
-    return authHeader.slice(7).trim();
-  }
   return null;
 }
 

@@ -41,7 +41,7 @@ function serializeUser(user: IUser) {
   };
 }
 
-function issueAuthCookie(res: Response, user: IUser): void {
+function issueAuthCookie(res: Response, user: IUser): string {
   const payload: AuthUserPayload = {
     userId: user._id.toString(),
     email: user.email,
@@ -54,6 +54,7 @@ function issueAuthCookie(res: Response, user: IUser): void {
   });
 
   res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions());
+  return token;
 }
 
 export const register = asyncHandler(async (req: Request, res: Response) => {
@@ -74,8 +75,8 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     lastLoginAt: new Date(),
   });
 
-  issueAuthCookie(res, user);
-  res.status(201).json({ user: serializeUser(user) });
+  const token = issueAuthCookie(res, user);
+  res.status(201).json({ user: serializeUser(user), token });
 });
 
 export const login = asyncHandler(async (req: Request, res: Response) => {
@@ -98,8 +99,8 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   user.lastLoginAt = new Date();
   await user.save();
 
-  issueAuthCookie(res, user);
-  res.json({ user: serializeUser(user) });
+  const token = issueAuthCookie(res, user);
+  res.json({ user: serializeUser(user), token });
 });
 
 export const logout = asyncHandler(async (_req: Request, res: Response) => {
