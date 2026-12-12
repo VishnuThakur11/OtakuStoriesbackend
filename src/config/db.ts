@@ -9,6 +9,7 @@ type EmbeddedMongoServer = {
 };
 
 let embeddedServer: EmbeddedMongoServer | null = null;
+let connectPromise: Promise<{ usedEmbedded: boolean }> | null = null;
 
 /**
  * Connects Mongoose to MongoDB, falling back to a persistent embedded MongoDB
@@ -21,35 +22,45 @@ export async function connectDatabase(uri: string = env.MONGODB_URI): Promise<{
     return { usedEmbedded: Boolean(embeddedServer) };
   }
 
+  if (connectPromise) {
+    return connectPromise;
+  }
+
   const isLocalUri = uri.includes('127.0.0.1') || uri.includes('localhost');
 
-  try {
-    await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: isLocalUri ? 2500 : 10000,
-    });
-    return { usedEmbedded: false };
-  } catch (err) {
-    if (env.NODE_ENV !== 'development' || !isLocalUri) {
-      throw err;
+  connectPromise = (async () => {
+    try {
+      await mongoose.connect(uri, {
+        serverSelectionTimeoutMS: isLocalUri ? 2500 : 10000,
+      });
+      return { usedEmbedded: false };
+    } catch (err) {
+      if (env.NODE_ENV !== 'development' || !isLocalUri) {
+        throw err;
+      }
+
+      const dbPath = path.resolve(process.cwd(), '.mongodb-data');
+      fs.mkdirSync(dbPath, { recursive: true });
+
+      const { MongoMemoryServer } = await import('mongodb-memory-server');
+      embeddedServer = await MongoMemoryServer.create({
+        instance: {
+          dbPath,
+          storageEngine: 'wiredTiger',
+        },
+      });
+
+      await mongoose.connect(embeddedServer.getUri());
+      console.log(
+        `No local MongoDB daemon on ${uri} — running persistent embedded MongoDB in ${dbPath}`
+      );
+      return { usedEmbedded: true };
+    } finally {
+      connectPromise = null;
     }
+  })();
 
-    const dbPath = path.resolve(process.cwd(), '.mongodb-data');
-    fs.mkdirSync(dbPath, { recursive: true });
-
-    const { MongoMemoryServer } = await import('mongodb-memory-server');
-    embeddedServer = await MongoMemoryServer.create({
-      instance: {
-        dbPath,
-        storageEngine: 'wiredTiger',
-      },
-    });
-
-    await mongoose.connect(embeddedServer.getUri());
-    console.log(
-      `No local MongoDB daemon on ${uri} — running persistent embedded MongoDB in ${dbPath}`
-    );
-    return { usedEmbedded: true };
-  }
+  return connectPromise;
 }
 
 /**
