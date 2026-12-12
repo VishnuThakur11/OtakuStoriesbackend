@@ -1,0 +1,92 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import authRoutes from './routes/auth.routes.js';
+import mediaRoutes from './routes/media.routes.js';
+import novelRoutes from './routes/novel.routes.js';
+import progressRoutes from './routes/progress.routes.js';
+import userRoutes from './routes/user.routes.js';
+import videoRoutes from './routes/video.routes.js';
+
+export function createApp() {
+  const app = express();
+
+  // Required behind Render/Railway/Vercel/Nginx reverse proxies for rate-limiting & secure cookies
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      // Allow separate frontend origin (:3000) to embed uploaded novel images
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (env.ALLOWED_ORIGINS.includes(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
+      credentials: true,
+    })
+  );
+
+  app.use(express.json({ limit: '2mb' }));
+  app.use(cookieParser());
+
+  if (env.NODE_ENV !== 'test') {
+    app.use(
+      '/api/auth',
+      rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 100,
+        standardHeaders: true,
+        legacyHeaders: false,
+      })
+    );
+  }
+
+  app.use(
+    '/uploads',
+    express.static(env.UPLOAD_PATH, {
+      maxAge: '7d',
+      etag: true,
+      immutable: true,
+    })
+  );
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'otaku-story-backend',
+      storageProvider: env.IS_CLOUDINARY_CONFIGURED ? 'cloudinary' : 'local-fallback',
+    });
+  });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/novels', novelRoutes);
+  app.use('/api/media', mediaRoutes);
+  app.use('/api/progress', progressRoutes);
+  app.use('/api/users', userRoutes);
+  app.use('/api/videos', videoRoutes);
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Route not found' });
+  });
+
+  app.use(errorHandler);
+
+  return app;
+}
