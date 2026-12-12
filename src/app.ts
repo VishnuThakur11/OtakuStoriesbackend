@@ -95,6 +95,7 @@ export function createApp() {
       service: 'otaku-story-backend',
       dbConnected,
       ...(dbError ? { dbError } : {}),
+      ...(env.ENV_WARNINGS.length > 0 ? { envWarnings: env.ENV_WARNINGS } : {}),
       storageProvider: env.IS_CLOUDINARY_CONFIGURED ? 'cloudinary' : 'local-fallback',
     });
   });

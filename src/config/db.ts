@@ -42,7 +42,12 @@ export async function connectDatabase(uri: string = env.MONGODB_URI): Promise<{
       const dbPath = path.resolve(process.cwd(), '.mongodb-data');
       fs.mkdirSync(dbPath, { recursive: true });
 
-      const { MongoMemoryServer } = await import('mongodb-memory-server');
+      const mongoMemoryPkg = 'mongodb-memory-server';
+      const { MongoMemoryServer } = (await import(mongoMemoryPkg)) as {
+        MongoMemoryServer: {
+          create: (opts: unknown) => Promise<EmbeddedMongoServer>;
+        };
+      };
       embeddedServer = await MongoMemoryServer.create({
         instance: {
           dbPath,
