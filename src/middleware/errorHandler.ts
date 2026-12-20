@@ -31,9 +31,29 @@ export function errorHandler(
   if (err instanceof multer.MulterError) {
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'Image file exceeds the 5 MB size limit'
+        ? 'Uploaded file exceeds the allowed size limit'
         : err.message;
     res.status(400).json({ error: message });
+    return;
+  }
+
+  if (
+    err &&
+    typeof err === 'object' &&
+    'name' in err &&
+    (err as { name?: string }).name === 'CastError'
+  ) {
+    res.status(400).json({ error: 'Invalid resource identifier' });
+    return;
+  }
+
+  if (
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    (err as { code?: number }).code === 11000
+  ) {
+    res.status(409).json({ error: 'A matching record already exists' });
     return;
   }
 

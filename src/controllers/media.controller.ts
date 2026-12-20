@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
+import { hasValidMediaSignature } from '../middleware/upload.js';
 import { MediaAsset } from '../models/MediaAsset.js';
 import {
   deleteStoredImage,
@@ -12,6 +13,9 @@ import { AppError, asyncHandler } from '../utils/asyncHandler.js';
 export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
   if (!req.file) {
     throw new AppError(400, 'No image file provided');
+  }
+  if (!hasValidMediaSignature(req.file.buffer, req.file.mimetype)) {
+    throw new AppError(400, 'Invalid or corrupted image file signature');
   }
 
   const novelId =
@@ -42,6 +46,9 @@ export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
 export const uploadVideo = asyncHandler(async (req: Request, res: Response) => {
   if (!req.file) {
     throw new AppError(400, 'No video file provided');
+  }
+  if (!hasValidMediaSignature(req.file.buffer, req.file.mimetype)) {
+    throw new AppError(400, 'Invalid or corrupted video file signature');
   }
 
   const novelId =

@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
-import type { UserRole } from '../models/User.js';
+import { User, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/asyncHandler.js';
 
 export const AUTH_COOKIE_NAME = 'otaku_story_token';
@@ -34,10 +34,34 @@ function extractToken(req: Request): string | null {
   return null;
 }
 
+async function resolveVerifiedUser(token: string): Promise<AuthUserPayload | null> {
+  const decoded = jwt.verify(token, env.JWT_SECRET) as AuthUserPayload;
+  if (!decoded?.userId) return null;
+
+  const user = await User.findById(decoded.userId)
+    .select('name email role status')
+    .lean();
+
+  if (!user || user.status === 'suspended') {
+    return null;
+  }
+
+  return {
+    userId: user._id.toString(),
+    email: user.email,
+    name: user.name,
+    role: user.role,
+  };
+}
+
 /**
- * Populates req.user when a valid JWT is present, without failing on anonymous requests.
+ * Populates req.user when a valid active JWT is present, without failing on anonymous requests.
  */
-export function attachUser(req: Request, _res: Response, next: NextFunction): void {
+export async function attachUser(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
   const token = extractToken(req);
   if (!token) {
     next();
@@ -45,8 +69,10 @@ export function attachUser(req: Request, _res: Response, next: NextFunction): vo
   }
 
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as AuthUserPayload;
-    req.user = decoded;
+    const verified = await resolveVerifiedUser(token);
+    if (verified) {
+      req.user = verified;
+    }
   } catch {
     // Ignore invalid/expired token for optional auth routes
   }
@@ -54,9 +80,13 @@ export function attachUser(req: Request, _res: Response, next: NextFunction): vo
 }
 
 /**
- * Requires a valid authenticated session.
+ * Requires a valid authenticated session backed by an active user record.
  */
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+export async function requireAuth(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
   const token = extractToken(req);
   if (!token) {
     next(new AppError(401, 'Authentication required'));
@@ -64,7 +94,12 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   }
 
   try {
-    req.user = jwt.verify(token, env.JWT_SECRET) as AuthUserPayload;
+    const verified = await resolveVerifiedUser(token);
+    if (!verified) {
+      next(new AppError(401, 'Account is suspended or no longer active'));
+      return;
+    }
+    req.user = verified;
     next();
   } catch {
     next(new AppError(401, 'Invalid or expired session'));

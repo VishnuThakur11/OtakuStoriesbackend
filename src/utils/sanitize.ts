@@ -123,6 +123,23 @@ export function sanitizeChapterHtml(dirtyHtml: string): string {
 }
 
 /**
+ * Validates that a cover/page/video URL is either an http(s) URL or a safe local asset path.
+ */
+export function isSafeMediaUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('//') || /[\u0000-\u001f]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/')) return true;
+
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Counts plain-text words in sanitized HTML chapter content.
  */
 export function countWordsFromHtml(html: string): number {

@@ -5,7 +5,7 @@ import { ExplanationVideo } from '../models/ExplanationVideo.js';
 import { Novel } from '../models/Novel.js';
 import { VideoComment } from '../models/VideoComment.js';
 import { AppError, asyncHandler } from '../utils/asyncHandler.js';
-import { slugifyTitle } from '../utils/sanitize.js';
+import { isSafeMediaUrl, slugifyTitle } from '../utils/sanitize.js';
 import { catalogCache } from '../utils/ttlCache.js';
 
 const videoBodySchema = z.object({
@@ -15,8 +15,16 @@ const videoBodySchema = z.object({
     .optional()
     .default('Story Recap'),
   description: z.string().trim().max(2000).optional().default(''),
-  videoUrl: z.string().trim().min(1, 'Video file or URL is required'),
-  thumbnailUrl: z.string().trim().optional().default(''),
+  videoUrl: z
+    .string()
+    .trim()
+    .refine(isSafeMediaUrl, 'Video URL must use http(s) or a valid relative path'),
+  thumbnailUrl: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || isSafeMediaUrl(v), 'Thumbnail URL must use http(s) or a valid relative path')
+    .optional()
+    .default(''),
   durationLabel: z.string().trim().max(24).optional().default('05:00'),
   novelId: z.string().trim().optional().default(''),
   seriesTitle: z.string().trim().max(140).optional().default(''),
@@ -46,10 +54,10 @@ async function ensureUniqueVideoSlug(baseSlug: string, excludeId?: string): Prom
 }
 
 export const listPublishedVideos = asyncHandler(async (req: Request, res: Response) => {
-  const queryText = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+  const queryText = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim().slice(0, 40) : '';
   const novelId = typeof req.query.novelId === 'string' ? req.query.novelId.trim() : '';
-  const playlist = typeof req.query.playlist === 'string' ? req.query.playlist.trim() : '';
+  const playlist = typeof req.query.playlist === 'string' ? req.query.playlist.trim().slice(0, 120) : '';
   const cacheKey = `videos:list:${category}:${novelId}:${playlist}:${queryText.toLowerCase()}`;
 
   const cached = catalogCache.get(cacheKey);

@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { ReadingProgress } from '../models/ReadingProgress.js';
 import { User } from '../models/User.js';
+import { VideoComment } from '../models/VideoComment.js';
 import { AppError, asyncHandler } from '../utils/asyncHandler.js';
 
 const updateUserSchema = z.object({
@@ -15,7 +16,7 @@ const updateUserSchema = z.object({
  * for the admin user management dashboard.
  */
 export const listUsersAdmin = asyncHandler(async (req: Request, res: Response) => {
-  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
   const role = typeof req.query.role === 'string' ? req.query.role : '';
   const status = typeof req.query.status === 'string' ? req.query.status : '';
 
@@ -92,6 +93,25 @@ export const updateUserAdmin = asyncHandler(async (req: Request, res: Response) 
     }
   }
 
+  const target = await User.findById(id).select('role status').lean();
+  if (!target) {
+    throw new AppError(404, 'User not found');
+  }
+
+  if (
+    target.role === 'admin' &&
+    target.status !== 'suspended' &&
+    (data.status === 'suspended' || data.role === 'watcher')
+  ) {
+    const activeAdmins = await User.countDocuments({
+      role: 'admin',
+      status: { $ne: 'suspended' },
+    });
+    if (activeAdmins <= 1) {
+      throw new AppError(400, 'At least one active administrator account must remain');
+    }
+  }
+
   const user = await User.findByIdAndUpdate(id, { $set: data }, { new: true })
     .select('name email role status lastLoginAt createdAt')
     .lean();
@@ -123,11 +143,29 @@ export const deleteUserAdmin = asyncHandler(async (req: Request, res: Response) 
     throw new AppError(400, 'You cannot delete your own active admin account');
   }
 
+  const target = await User.findById(id).select('role status').lean();
+  if (!target) {
+    throw new AppError(404, 'User not found');
+  }
+
+  if (target.role === 'admin' && target.status !== 'suspended') {
+    const activeAdmins = await User.countDocuments({
+      role: 'admin',
+      status: { $ne: 'suspended' },
+    });
+    if (activeAdmins <= 1) {
+      throw new AppError(400, 'Cannot delete the last active administrator account');
+    }
+  }
+
   const deleted = await User.findByIdAndDelete(id);
   if (!deleted) {
     throw new AppError(404, 'User not found');
   }
 
-  await ReadingProgress.deleteMany({ userId: deleted._id });
+  await Promise.all([
+    ReadingProgress.deleteMany({ userId: deleted._id }),
+    VideoComment.deleteMany({ userId: deleted._id }),
+  ]);
   res.json({ ok: true });
 });

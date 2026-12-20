@@ -4,11 +4,16 @@ import { z } from 'zod';
 import { Chapter } from '../models/Chapter.js';
 import { Novel } from '../models/Novel.js';
 import { AppError, asyncHandler } from '../utils/asyncHandler.js';
-import { countWordsFromHtml, sanitizeChapterHtml } from '../utils/sanitize.js';
+import { countWordsFromHtml, isSafeMediaUrl, sanitizeChapterHtml } from '../utils/sanitize.js';
 import { catalogCache } from '../utils/ttlCache.js';
 
+const safeAssetUrl = z
+  .string()
+  .trim()
+  .refine(isSafeMediaUrl, 'Media URL must use http(s) or a valid relative path');
+
 const illustrationSchema = z.object({
-  imageUrl: z.string().trim().min(1),
+  imageUrl: safeAssetUrl,
   caption: z.string().trim().max(240).optional().default(''),
   placement: z.enum(['chapter-start', 'chapter-end']).default('chapter-start'),
 });
@@ -16,7 +21,7 @@ const illustrationSchema = z.object({
 const createChapterSchema = z.object({
   title: z.string().trim().min(1, 'Chapter title is required').max(180),
   content: z.string().default('<p></p>'),
-  comicPages: z.array(z.string().trim().min(1)).max(150).optional().default([]),
+  comicPages: z.array(safeAssetUrl).max(150).optional().default([]),
   chapterNumber: z.coerce.number().int().min(1).optional(),
   illustrations: z.array(illustrationSchema).max(12).optional().default([]),
   status: z.enum(['draft', 'published']).optional().default('draft'),

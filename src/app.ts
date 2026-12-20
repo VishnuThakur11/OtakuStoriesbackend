@@ -7,16 +7,19 @@ import mongoose from 'mongoose';
 import { connectDatabase } from './config/db.js';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { sanitizeRequestInputs } from './middleware/security.js';
 import authRoutes from './routes/auth.routes.js';
 import mediaRoutes from './routes/media.routes.js';
 import novelRoutes from './routes/novel.routes.js';
 import progressRoutes from './routes/progress.routes.js';
 import userRoutes from './routes/user.routes.js';
 import videoRoutes from './routes/video.routes.js';
+import { AppError } from './utils/asyncHandler.js';
 
 export function createApp() {
   const app = express();
 
+  app.disable('x-powered-by');
   // Required behind Render/Railway/Vercel/Nginx reverse proxies for rate-limiting & secure cookies
   app.set('trust proxy', 1);
 
@@ -39,21 +42,23 @@ export function createApp() {
           callback(null, true);
           return;
         }
-        callback(new Error(`Origin ${origin} not allowed by CORS`));
+        callback(new AppError(403, `Origin ${origin} not allowed by CORS`));
       },
       credentials: true,
     })
   );
 
   app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(cookieParser());
+  app.use(sanitizeRequestInputs);
 
   if (env.NODE_ENV !== 'test') {
     app.use(
-      '/api/auth',
+      '/api',
       rateLimit({
         windowMs: 15 * 60 * 1000,
-        max: 100,
+        max: 300,
         standardHeaders: true,
         legacyHeaders: false,
       })

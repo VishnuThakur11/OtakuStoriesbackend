@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { env } from '../config/env.js';
 import {
   deleteMedia,
   listMediaAdmin,
@@ -10,11 +12,23 @@ import { imageUploadMiddleware, videoUploadMiddleware } from '../middleware/uplo
 
 const router = Router();
 
+const uploadLimiter =
+  env.NODE_ENV === 'test'
+    ? (_req: unknown, _res: unknown, next: () => void) => next()
+    : rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 60,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { error: 'Upload rate limit reached. Please wait a few minutes.' },
+      });
+
 router.get('/', requireAuth, requireRole('admin'), listMediaAdmin);
 router.post(
   '/upload',
   requireAuth,
   requireRole('admin'),
+  uploadLimiter,
   imageUploadMiddleware.single('image'),
   uploadImage
 );
@@ -22,6 +36,7 @@ router.post(
   '/upload-video',
   requireAuth,
   requireRole('admin'),
+  uploadLimiter,
   videoUploadMiddleware.single('video'),
   uploadVideo
 );

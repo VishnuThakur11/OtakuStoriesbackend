@@ -70,6 +70,13 @@ export const addBookmark = asyncHandler(async (req: Request, res: Response) => {
 
   const data = bookmarkSchema.parse(req.body);
 
+  const existing = await ReadingProgress.findOne({ userId: req.user!.userId, novelId })
+    .select('bookmarks')
+    .lean();
+  if (existing && existing.bookmarks.length >= 50) {
+    throw new AppError(400, 'Maximum of 50 bookmarks per novel reached');
+  }
+
   const progress = await ReadingProgress.findOneAndUpdate(
     { userId: req.user!.userId, novelId },
     {

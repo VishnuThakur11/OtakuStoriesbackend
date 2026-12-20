@@ -5,20 +5,27 @@ import { Chapter } from '../models/Chapter.js';
 import { Novel } from '../models/Novel.js';
 import { ReadingProgress } from '../models/ReadingProgress.js';
 import { AppError, asyncHandler } from '../utils/asyncHandler.js';
-import { slugifyTitle } from '../utils/sanitize.js';
+import { isSafeMediaUrl, slugifyTitle } from '../utils/sanitize.js';
 import { catalogCache } from '../utils/ttlCache.js';
+
+const safeOptionalUrl = z
+  .string()
+  .trim()
+  .refine((v) => v === '' || isSafeMediaUrl(v), 'URL must use http(s) or a valid relative path')
+  .optional()
+  .default('');
 
 const characterSchema = z.object({
   name: z.string().trim().min(1).max(80),
   role: z.string().trim().min(1).max(80),
-  avatarUrl: z.string().trim().optional().default(''),
+  avatarUrl: safeOptionalUrl,
 });
 
 const novelBodySchema = z.object({
   title: z.string().trim().min(2, 'Title must be at least 2 characters').max(160),
   subtitle: z.string().trim().max(200).optional().default(''),
   synopsis: z.string().trim().min(10, 'Synopsis must be at least 10 characters').max(3000),
-  coverImageUrl: z.string().trim().optional().default(''),
+  coverImageUrl: safeOptionalUrl,
   format: z.enum(['light-novel', 'comic']).optional().default('light-novel'),
   genres: z.array(z.string().trim().min(1).max(40)).max(8).optional().default([]),
   characters: z.array(characterSchema).max(10).optional().default([]),
@@ -42,8 +49,8 @@ async function ensureUniqueSlug(baseSlug: string, excludeId?: string): Promise<s
 }
 
 export const listPublishedNovels = asyncHandler(async (req: Request, res: Response) => {
-  const queryText = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  const genre = typeof req.query.genre === 'string' ? req.query.genre.trim() : '';
+  const queryText = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+  const genre = typeof req.query.genre === 'string' ? req.query.genre.trim().slice(0, 40) : '';
   const cacheKey = `novels:list:${genre}:${queryText.toLowerCase()}`;
 
   const cached = catalogCache.get(cacheKey);

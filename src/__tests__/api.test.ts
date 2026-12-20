@@ -212,4 +212,72 @@ describe('Otaku Story Backend API', () => {
       .send({ status: 'active' });
     expect(reactivateRes.status).toBe(200);
   });
+
+  it('blocks suspended tokens immediately, guards admin endpoints, and rejects javascript: URLs', async () => {
+    const adminAgent = request.agent(app);
+    await adminAgent.post('/api/auth/login').send({
+      email: 'admin@test.local',
+      password: 'AdminPass123!',
+    });
+
+    const watcherReg = await request(app).post('/api/auth/register').send({
+      name: 'Watcher Two',
+      email: 'watcher2@test.local',
+      password: 'WatcherPass123!',
+    });
+    expect(watcherReg.status).toBe(201);
+    const watcherToken = watcherReg.body.token as string;
+    const watcherId = watcherReg.body.user.id as string;
+
+    // Watcher blocked from all admin endpoints
+    expect((await request(app).get('/api/novels/admin/all').set('Authorization', `Bearer ${watcherToken}`)).status).toBe(403);
+    expect((await request(app).get('/api/videos/admin/all').set('Authorization', `Bearer ${watcherToken}`)).status).toBe(403);
+    expect((await request(app).get('/api/media').set('Authorization', `Bearer ${watcherToken}`)).status).toBe(403);
+    expect((await request(app).post('/api/videos').set('Authorization', `Bearer ${watcherToken}`).send({ title: 'Blocked', videoUrl: 'https://youtu.be/abc12345' })).status).toBe(403);
+
+    // Suspending user revokes their active Bearer token immediately
+    const suspend = await adminAgent.patch(`/api/users/${watcherId}`).send({ status: 'suspended' });
+    expect(suspend.status).toBe(200);
+
+    const revokedProgress = await request(app)
+      .get('/api/progress')
+      .set('Authorization', `Bearer ${watcherToken}`);
+    expect(revokedProgress.status).toBe(401);
+
+    // Unsafe javascript: URLs rejected on admin creation routes
+    const badNovel = await adminAgent.post('/api/novels').send({
+      title: 'Unsafe Novel',
+      synopsis: 'Testing invalid javascript cover URL rejection.',
+      coverImageUrl: 'javascript:alert(1)',
+    });
+    expect(badNovel.status).toBe(400);
+
+    const badVideo = await adminAgent.post('/api/videos').send({
+      title: 'Unsafe Video',
+      videoUrl: 'javascript:alert(1)',
+    });
+    expect(badVideo.status).toBe(400);
+  });
+
+  it('blocks NoSQL operator injection payloads and spoofed file uploads', async () => {
+    const adminAgent = request.agent(app);
+    await adminAgent.post('/api/auth/login').send({
+      email: 'admin@test.local',
+      password: 'AdminPass123!',
+    });
+
+    // NoSQL operator injection login attempt ($gt / $ne) must be stripped & fail validation
+    const nosqlLogin = await request(app).post('/api/auth/login').send({
+      email: { $ne: null },
+      password: { $gt: '' },
+    });
+    expect(nosqlLogin.status).toBe(400);
+
+    // Spoofed script disguised as image/png must be rejected by magic-byte check
+    const fakePng = Buffer.from('<script>alert("xss")</script>paddingbytes', 'utf8');
+    const spoofUpload = await adminAgent
+      .post('/api/media/upload')
+      .attach('image', fakePng, { filename: 'spoof.png', contentType: 'image/png' });
+    expect(spoofUpload.status).toBe(400);
+  });
 });

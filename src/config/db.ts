@@ -3,6 +3,8 @@ import path from 'node:path';
 import mongoose from 'mongoose';
 import { env } from './env.js';
 
+mongoose.set('strictQuery', true);
+
 type EmbeddedMongoServer = {
   getUri: () => string;
   stop: () => Promise<boolean>;
