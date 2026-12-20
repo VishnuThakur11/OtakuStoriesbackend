@@ -280,4 +280,90 @@ describe('Otaku Story Backend API', () => {
       .attach('image', fakePng, { filename: 'spoof.png', contentType: 'image/png' });
     expect(spoofUpload.status).toBe(400);
   });
+
+  it('allows admin to create admin and customer users and supports fresh-novel bookmarking', async () => {
+    const adminAgent = request.agent(app);
+    await adminAgent.post('/api/auth/login').send({
+      email: 'admin@test.local',
+      password: 'AdminPass123!',
+    });
+
+    // Admin creates a customer (watcher) and a second admin
+    const createCustomer = await adminAgent.post('/api/users').send({
+      name: 'Customer One',
+      email: 'customer1@test.local',
+      password: 'CustomerPass123!',
+      role: 'watcher',
+    });
+    expect(createCustomer.status).toBe(201);
+    expect(createCustomer.body.user.role).toBe('watcher');
+
+    const createAdmin2 = await adminAgent.post('/api/users').send({
+      name: 'Second Admin',
+      email: 'admin2@test.local',
+      password: 'Admin2Pass123!',
+      role: 'admin',
+    });
+    expect(createAdmin2.status).toBe(201);
+    expect(createAdmin2.body.user.role).toBe('admin');
+
+    // Duplicate email rejected with 409
+    const dupRes = await adminAgent.post('/api/users').send({
+      name: 'Dup',
+      email: 'customer1@test.local',
+      password: 'CustomerPass123!',
+      role: 'watcher',
+    });
+    expect(dupRes.status).toBe(409);
+
+    // Created customer can log in and bookmark a novel immediately without prior progress doc
+    const custLogin = await request(app).post('/api/auth/login').send({
+      email: 'customer1@test.local',
+      password: 'CustomerPass123!',
+    });
+    expect(custLogin.status).toBe(200);
+    const custToken = custLogin.body.token as string;
+
+    // Customer cannot create users (403)
+    const custCreateForbidden = await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({
+        name: 'Rogue',
+        email: 'rogue@test.local',
+        password: 'RoguePass123!',
+        role: 'admin',
+      });
+    expect(custCreateForbidden.status).toBe(403);
+
+    const novelRes = await adminAgent.post('/api/novels').send({
+      title: 'Bookmark Fresh Novel',
+      synopsis: 'Testing immediate bookmark creation without prior progress doc.',
+      status: 'published',
+    });
+    expect(novelRes.status).toBe(201);
+    const freshNovelId = novelRes.body.novel._id as string;
+
+    const bmRes = await request(app)
+      .post(`/api/progress/${freshNovelId}/bookmarks`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({ chapterNumber: 1, pageNumber: 1, label: 'Ch. 1: Start' });
+    expect(bmRes.status).toBe(201);
+    expect(bmRes.body.progress.bookmarks).toHaveLength(1);
+
+    // Duplicate bookmark click does not duplicate entry
+    const bmDup = await request(app)
+      .post(`/api/progress/${freshNovelId}/bookmarks`)
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({ chapterNumber: 1, pageNumber: 1, label: 'Ch. 1: Start' });
+    expect(bmDup.status).toBe(200);
+    expect(bmDup.body.progress.bookmarks).toHaveLength(1);
+
+    const bmId = bmRes.body.progress.bookmarks[0]._id as string;
+    const bmDel = await request(app)
+      .delete(`/api/progress/${freshNovelId}/bookmarks/${bmId}`)
+      .set('Authorization', `Bearer ${custToken}`);
+    expect(bmDel.status).toBe(200);
+    expect(bmDel.body.progress.bookmarks).toHaveLength(0);
+  });
 });

@@ -70,32 +70,50 @@ export const addBookmark = asyncHandler(async (req: Request, res: Response) => {
 
   const data = bookmarkSchema.parse(req.body);
 
-  const existing = await ReadingProgress.findOne({ userId: req.user!.userId, novelId })
-    .select('bookmarks')
-    .lean();
-  if (existing && existing.bookmarks.length >= 50) {
-    throw new AppError(400, 'Maximum of 50 bookmarks per novel reached');
+  const existing = await ReadingProgress.findOne({ userId: req.user!.userId, novelId });
+  if (existing) {
+    const alreadySaved = existing.bookmarks.some(
+      (b) => b.chapterNumber === data.chapterNumber && b.pageNumber === data.pageNumber
+    );
+    if (alreadySaved) {
+      res.status(200).json({ progress: existing });
+      return;
+    }
+    if (existing.bookmarks.length >= 50) {
+      throw new AppError(400, 'Maximum of 50 bookmarks per novel reached');
+    }
   }
 
-  const progress = await ReadingProgress.findOneAndUpdate(
-    { userId: req.user!.userId, novelId },
-    {
-      $push: {
-        bookmarks: {
-          chapterNumber: data.chapterNumber,
-          pageNumber: data.pageNumber,
-          label: data.label,
-          createdAt: new Date(),
-        },
-      },
-      $setOnInsert: {
-        currentChapterNumber: data.chapterNumber,
-        currentPage: data.pageNumber,
-        scrollPercent: 0,
+  const filter = { userId: req.user!.userId, novelId };
+  const update = {
+    $push: {
+      bookmarks: {
+        chapterNumber: data.chapterNumber,
+        pageNumber: data.pageNumber,
+        label: data.label,
+        createdAt: new Date(),
       },
     },
-    { new: true, upsert: true }
-  );
+    $setOnInsert: {
+      currentChapterNumber: data.chapterNumber,
+      currentPage: data.pageNumber,
+      scrollPercent: 0,
+    },
+  };
+
+  let progress;
+  try {
+    progress = await ReadingProgress.findOneAndUpdate(filter, update, {
+      new: true,
+      upsert: true,
+    });
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && (err as { code?: number }).code === 11000) {
+      progress = await ReadingProgress.findOneAndUpdate(filter, { $push: update.$push }, { new: true });
+    } else {
+      throw err;
+    }
+  }
 
   res.status(201).json({ progress });
 });

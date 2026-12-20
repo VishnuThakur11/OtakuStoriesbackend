@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import type { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
@@ -5,6 +6,13 @@ import { ReadingProgress } from '../models/ReadingProgress.js';
 import { User } from '../models/User.js';
 import { VideoComment } from '../models/VideoComment.js';
 import { AppError, asyncHandler } from '../utils/asyncHandler.js';
+
+const createUserSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+  email: z.string().trim().email('Please enter a valid email address').toLowerCase(),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+  role: z.enum(['admin', 'watcher']).default('watcher'),
+});
 
 const updateUserSchema = z.object({
   role: z.enum(['admin', 'watcher']).optional(),
@@ -76,6 +84,38 @@ export const listUsersAdmin = asyncHandler(async (req: Request, res: Response) =
       watchersCount,
       adminsCount,
       suspendedCount,
+    },
+  });
+});
+
+export const createUserAdmin = asyncHandler(async (req: Request, res: Response) => {
+  const data = createUserSchema.parse(req.body);
+
+  const existing = await User.findOne({ email: data.email }).select('_id').lean();
+  if (existing) {
+    throw new AppError(409, 'An account with this email already exists');
+  }
+
+  const passwordHash = await bcrypt.hash(data.password, 12);
+  const created = await User.create({
+    name: data.name,
+    email: data.email,
+    passwordHash,
+    role: data.role,
+    status: 'active',
+  });
+
+  res.status(201).json({
+    user: {
+      id: created._id.toString(),
+      name: created.name,
+      email: created.email,
+      role: created.role,
+      status: created.status,
+      lastLoginAt: null,
+      createdAt: created.createdAt,
+      isNew: true,
+      booksStarted: 0,
     },
   });
 });
